@@ -100,7 +100,7 @@ jobs:
           TAG: apk-${{ inputs.variant }}-${{ inputs.ref }}
         run: |
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 \
-            && gh release upload "$TAG" out/*.apk --clobber \
-            || gh release create "$TAG" out/*.apk \
+            && gh release upload "$TAG" out/*.apk --clobber --repo "${{ github.repository }}" \
+            || gh release create "$TAG" out/*.apk --repo "${{ github.repository }}" \
                  --title "Agents Anywhere APK (${{ inputs.variant }}, ${{ inputs.ref }})" \
                  --notes "Built from anywhere-labs/Agents-Anywhere @ ${{ inputs.ref }} by .github/workflows/android-apk.yml. Signed with a throwaway key: uninstall any officially signed build first."
