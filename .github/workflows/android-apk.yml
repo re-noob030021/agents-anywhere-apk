@@ -2,6 +2,8 @@ name: Build Android APK
 
 # Builds the Agents Anywhere Android client straight from upstream source and attaches the
 # APK to a GitHub Release, so it can be fetched through a mirror prefix instead of the API.
+# The ubuntu-latest image ships the Android SDK; android-actions/setup-android@v3 is NOT used
+# because it runs `sdkmanager tools`, which no longer exists in cmdline-tools 16.x.
 
 on:
   workflow_dispatch:
@@ -38,12 +40,20 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
+      - name: Prepare Android SDK
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
-          sdkmanager --list_installed | head -30 || true
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "SDK=$SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMGR=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          echo "sdkmanager: $SDKMGR"
+          echo "$(dirname "$SDKMGR")" >> "$GITHUB_PATH"
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
+          echo "--- platforms ---"; ls "$SDK/platforms" || true
+          echo "--- build-tools ---"; ls "$SDK/build-tools" || true
+          echo "--- java ---"; java -version
 
       - name: Generate throwaway signing key
         if: inputs.variant == 'release'
