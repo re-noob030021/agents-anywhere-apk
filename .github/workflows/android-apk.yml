@@ -1,0 +1,85 @@
+name: Build Android APK
+
+# Builds the Agents Anywhere Android client straight from upstream source.
+# No source is mirrored here: the runner clones the requested upstream ref itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Upstream ref (tag or branch) of anywhere-labs/Agents-Anywhere
+        type: string
+        default: v3.0.0-beta.4
+      variant:
+        description: Build variant
+        type: choice
+        options: [debug, release]
+        default: debug
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Clone upstream at ${{ inputs.ref }}
+        run: |
+          git clone --depth 1 --branch "${{ inputs.ref }}" \
+            https://github.com/anywhere-labs/Agents-Anywhere.git src
+          echo "cloned $(git -C src rev-parse --short HEAD)"
+
+      - name: Show declared Android version
+        run: grep -nE 'versionCode|versionName|compileSdk|minSdk|targetSdk' src/android/app/build.gradle.kts
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
+          sdkmanager --list_installed | head -30 || true
+
+      - name: Generate throwaway signing key
+        if: inputs.variant == 'release'
+        working-directory: src/android
+        run: |
+          keytool -genkeypair -v -keystore ci-release.jks -storepass ciandroid \
+            -keypass ciandroid -alias ci -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=CI Build, OU=Personal, O=AgentsAnywhereAPK, C=CN"
+
+      - name: Build debug APK
+        if: inputs.variant == 'debug'
+        working-directory: src/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Build signed release APK
+        if: inputs.variant == 'release'
+        working-directory: src/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace \
+            -Pandroid.injected.signing.store.file="$PWD/ci-release.jks" \
+            -Pandroid.injected.signing.store.password=ciandroid \
+            -Pandroid.injected.signing.key.alias=ci \
+            -Pandroid.injected.signing.key.password=ciandroid
+
+      - name: Collect APKs
+        run: |
+          mkdir -p out
+          find src/android/app/build/outputs/apk -name '*.apk' -exec cp -v {} out/ \;
+          ls -l out
+          for f in out/*.apk; do sha256sum "$f"; done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agents-anywhere-${{ inputs.variant }}-${{ inputs.ref }}
+          path: out/*.apk
+          if-no-files-found: error
