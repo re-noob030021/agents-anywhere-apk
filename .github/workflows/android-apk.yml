@@ -1,7 +1,7 @@
 name: Build Android APK
 
-# Builds the Agents Anywhere Android client straight from upstream source.
-# No source is mirrored here: the runner clones the requested upstream ref itself.
+# Builds the Agents Anywhere Android client straight from upstream source and attaches the
+# APK to a GitHub Release, so it can be fetched through a mirror prefix instead of the API.
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ on:
         default: debug
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -83,3 +83,14 @@ jobs:
           name: agents-anywhere-${{ inputs.variant }}-${{ inputs.ref }}
           path: out/*.apk
           if-no-files-found: error
+
+      - name: Publish release with the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: apk-${{ inputs.variant }}-${{ inputs.ref }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 \
+            && gh release upload "$TAG" out/*.apk --clobber \
+            || gh release create "$TAG" out/*.apk \
+                 --title "Agents Anywhere APK (${{ inputs.variant }}, ${{ inputs.ref }})" \
+                 --notes "Built from anywhere-labs/Agents-Anywhere @ ${{ inputs.ref }} by .github/workflows/android-apk.yml. Signed with a throwaway key: uninstall any officially signed build first."
